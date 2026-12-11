@@ -1,4 +1,11 @@
-export type ReceiptDocument = { materialTitle: string; body: string; revision: number; receivedAt: string }
+export type ReceiptDocument = {
+  materialTitle: string
+  body: string
+  revision: number
+  receivedAt: string
+  /** Identifies the handover the receipt belongs to, when the download included it. */
+  handoverId?: string
+}
 
 function record(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === 'object' && !Array.isArray(value)
@@ -17,5 +24,11 @@ export async function readReceipt(file: File): Promise<ReceiptDocument> {
       || typeof receivedAt !== 'string' || !Number.isFinite(Date.parse(receivedAt))) {
     throw new Error('回执缺少有效标题、正文、版本或领取时间')
   }
-  return { materialTitle, body, revision, receivedAt }
+  // The downloaded receipt is the whole handover record, so its id sits at the
+  // top level next to the nested receipt body.
+  const handoverId = value.id
+  if (handoverId !== undefined && (typeof handoverId !== 'string' || !handoverId)) {
+    throw new Error('回执的交接标识无效')
+  }
+  return { materialTitle, body, revision, receivedAt, handoverId }
 }

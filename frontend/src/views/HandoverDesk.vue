@@ -1,18 +1,38 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import { internalReceipt, receivingDesks, receiveHandover, resolveHandover, type Desk } from '@/handover/ledger'
+import {
+  checksForHandover, handoverConclusion, internalReceipt, receivingDesks, receiveHandover,
+  referenceIsReleased, requireRecheck, resolveHandover, type Desk,
+} from '@/handover/ledger'
 import { useLedger } from '@/handover/useLedger'
 
 const { ledger, notice, error, run } = useLedger()
 const desk = ref<Desk>('早班')
 const selected = ref('')
 const explanation = ref('')
+const recheckNote = ref('')
 const transfers = computed(() => ledger.value.handovers.filter(r => r.desk === desk.value))
 const active = computed(() => transfers.value.find(r => r.id === selected.value))
 const title = (key: string) => ledger.value.materials.find(r => r.id === key)?.title ?? '已归档材料'
+const conclusion = computed(() => active.value ? handoverConclusion(ledger.value, active.value) : undefined)
+const canSettle = computed(() => {
+  const item = active.value
+  if (!item || !conclusion.value) return false
+  if (item.state !== '已领取' && item.state !== '待重核') return false
+  return conclusion.value.canSettle
+})
+const checks = computed(() => active.value ? checksForHandover(ledger.value, active.value).slice().reverse() : [])
+const referenceWithdrawn = (key: string) => {
+  const check = ledger.value.checks.find(r => r.id === key)
+  return !!check?.reference && !referenceIsReleased(ledger.value, check.reference)
+}
 
 function resolve(next: '已办结' | '已退回') {
   if (run(() => { resolveHandover(selected.value, next, explanation.value); return true }, '办理结果已登记')) explanation.value = ''
+}
+
+function askRecheck() {
+  if (run(() => { requireRecheck(selected.value, recheckNote.value); return true }, '已要求重核')) recheckNote.value = ''
 }
 
 async function exportReceipt() {
@@ -40,11 +60,25 @@ async function exportReceipt() {
         <p class="handover-body">{{ active.receipt.body }}</p>
         <p v-if="active.receipt.source">来源 {{ active.receipt.source.title }} · {{ active.receipt.source.state }}</p>
         <p v-if="active.receipt.resolution">办理说明 {{ active.receipt.resolution }}</p>
+        <p v-if="active.recheck">重核说明 {{ active.recheck.note }}</p>
+        <p v-if="conclusion" class="handover-conclusion" :data-state="conclusion.state">{{ conclusion.text }}</p>
         <button class="btn" @click="exportReceipt">下载内部回执</button>
+        <section v-if="checks.length" aria-label="本次办理的核对">
+          <h4>本次办理的核对</h4>
+          <ul class="handover-list">
+            <li v-for="item in checks" :key="item.id">
+              {{ new Date(item.checkedAt).toLocaleString() }} · {{ item.result }} · 参照 {{ item.reference?.title }} 第 {{ item.reference?.revision }} 版 · {{ item.note }}
+              <span v-if="referenceWithdrawn(item.id)" class="fail-tag">参照已不在公开目录</span>
+            </li>
+          </ul>
+        </section>
       </template>
-      <div v-if="active.state === '已领取'" class="handover-form">
+      <div v-if="active.state === '已领取' || active.state === '待重核'" class="handover-form">
         <label>办理说明 <input v-model="explanation" maxlength="300" /></label>
-        <div><button class="btn primary" @click="resolve('已办结')">办结交接</button><button class="btn" @click="resolve('已退回')">退回交接</button></div>
+        <p v-if="!canSettle" class="handover-hint">{{ conclusion?.text || '当前结论仍待对照，只能退回或要求重核。' }}</p>
+        <div><button class="btn primary" :disabled="!canSettle" @click="resolve('已办结')">办结交接</button><button class="btn" @click="resolve('已退回')">退回交接</button></div>
+        <label>重核说明（可选） <input v-model="recheckNote" maxlength="300" /></label>
+        <button class="btn" :disabled="active.state === '待重核'" @click="askRecheck">要求重核</button>
       </div>
     </section>
     <p v-if="notice" role="status">{{ notice }}</p>

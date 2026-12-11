@@ -16,7 +16,7 @@ async function exportCatalog() {
   <section class="page handover-page">
     <header class="page-head"><div><h2>发布目录</h2><p class="page-desc">查阅已核发的正文并下载本次筛选范围的公开清单。</p></div><button class="btn" @click="exportCatalog">下载公开清单</button></header>
     <label>材料类别 <select v-model="kind"><option>全部</option><option v-for="name in materialKinds" :key="name">{{ name }}</option></select></label>
-    <article v-for="(item, index) in available" :key="index" class="handover-card">
+    <article v-for="item in available" :key="`${item.materialId}:${item.version}`" class="handover-card">
       <h3>{{ item.title }} · 第 {{ item.version }} 版</h3>
       <p>{{ item.kind }}</p>
       <div class="handover-body">{{ item.body }}</div>
